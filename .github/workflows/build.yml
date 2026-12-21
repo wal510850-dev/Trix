@@ -1,5 +1,5 @@
 
-name: Build Trix External IPA
+name: Build iOS IPA
 
 on:
   workflow_dispatch:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   build:
-    name: Build iOS IPA
+    name: Build Trix External IPA
     runs-on: macos-15-intel
 
     steps:
@@ -21,11 +21,24 @@ jobs:
           sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
 
+      - name: Extract ZIP Archives
+        run: |
+          mkdir -p .build-source
+          find . -type f -name "*.zip" \
+            -not -path "./.git/*" \
+            -print0 | while IFS= read -r -d '' file; do
+              echo "Extracting: $file"
+              unzip -oq "$file" -d .build-source
+            done
+
       - name: Find Xcode Project
         id: project
         run: |
-          WORKSPACE=$(find . -maxdepth 5 -name "*.xcworkspace" | head -n 1)
-          PROJECT=$(find . -maxdepth 5 -name "*.xcodeproj" | head -n 1)
+          WORKSPACE=$(find . -type d -name "*.xcworkspace" \
+            -not -path "./.git/*" | head -n 1)
+
+          PROJECT=$(find . -type d -name "*.xcodeproj" \
+            -not -path "./.git/*" | head -n 1)
 
           if [ -n "$WORKSPACE" ]; then
             echo "type=workspace" >> "$GITHUB_OUTPUT"
@@ -35,6 +48,7 @@ jobs:
             echo "path=$PROJECT" >> "$GITHUB_OUTPUT"
           else
             echo "No Xcode project found"
+            find . -maxdepth 4 -type f | head -n 100
             exit 1
           fi
 
@@ -42,12 +56,15 @@ jobs:
         id: scheme
         run: |
           if [ "${{ steps.project.outputs.type }}" = "workspace" ]; then
-            xcodebuild -list -json -workspace "${{ steps.project.outputs.path }}" > project.json
+            xcodebuild -list -json \
+              -workspace "${{ steps.project.outputs.path }}" > project.json
           else
-            xcodebuild -list -json -project "${{ steps.project.outputs.path }}" > project.json
+            xcodebuild -list -json \
+              -project "${{ steps.project.outputs.path }}" > project.json
           fi
 
-          SCHEME=$(python3 -c 'import json; d=json.load(open("project.json")); print(d["project"]["schemes"][0])')
+          SCHEME=$(python3 -c \
+            'import json; print(json.load(open("project.json"))["project"]["schemes"][0])')
 
           echo "name=$SCHEME" >> "$GITHUB_OUTPUT"
 
@@ -75,7 +92,8 @@ jobs:
 
       - name: Create IPA
         run: |
-          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          APP=$(find build/Build/Products/Release-iphoneos \
+            -maxdepth 1 -name "*.app" | head -n 1)
 
           if [ -z "$APP" ]; then
             echo "App not found"
