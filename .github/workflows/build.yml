@@ -9,53 +9,49 @@ permissions:
 
 jobs:
   build:
-    name: Build iOS App
-    runs-on: macos-15
+    name: Build iOS IPA
+    runs-on: macos-15-intel
 
     steps:
-      - name: Checkout Source
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode
+      - name: Setup Xcode
         run: |
           sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
 
-      - name: Find Project
+      - name: Find Xcode Project
         id: project
         run: |
-          PROJECT=$(find . -maxdepth 5 -name "*.xcodeproj" | head -n 1)
           WORKSPACE=$(find . -maxdepth 5 -name "*.xcworkspace" | head -n 1)
-
-          if [ -z "$PROJECT" ] && [ -z "$WORKSPACE" ]; then
-            echo "ERROR: No Xcode project or workspace found"
-            exit 1
-          fi
+          PROJECT=$(find . -maxdepth 5 -name "*.xcodeproj" | head -n 1)
 
           if [ -n "$WORKSPACE" ]; then
             echo "type=workspace" >> "$GITHUB_OUTPUT"
             echo "path=$WORKSPACE" >> "$GITHUB_OUTPUT"
-          else
+          elif [ -n "$PROJECT" ]; then
             echo "type=project" >> "$GITHUB_OUTPUT"
             echo "path=$PROJECT" >> "$GITHUB_OUTPUT"
+          else
+            echo "No Xcode project found"
+            exit 1
           fi
 
       - name: Detect Scheme
         id: scheme
         run: |
           if [ "${{ steps.project.outputs.type }}" = "workspace" ]; then
-            LIST=$(xcodebuild -list -json -workspace "${{ steps.project.outputs.path }}")
+            xcodebuild -list -json -workspace "${{ steps.project.outputs.path }}" > project.json
           else
-            LIST=$(xcodebuild -list -json -project "${{ steps.project.outputs.path }}")
+            xcodebuild -list -json -project "${{ steps.project.outputs.path }}" > project.json
           fi
 
-          SCHEME=$(echo "$LIST" | python3 -c \
-            'import json,sys; d=json.load(sys.stdin); print(d["project"]["schemes"][0])')
+          SCHEME=$(python3 -c 'import json; d=json.load(open("project.json")); print(d["project"]["schemes"][0])')
 
           echo "name=$SCHEME" >> "$GITHUB_OUTPUT"
-          echo "Detected scheme: $SCHEME"
 
-      - name: Build iOS App
+      - name: Build iOS
         run: |
           if [ "${{ steps.project.outputs.type }}" = "workspace" ]; then
             xcodebuild \
@@ -77,12 +73,12 @@ jobs:
               build
           fi
 
-      - name: Package IPA
+      - name: Create IPA
         run: |
           APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
 
           if [ -z "$APP" ]; then
-            echo "ERROR: App build output not found"
+            echo "App not found"
             exit 1
           fi
 
@@ -90,9 +86,8 @@ jobs:
           cp -R "$APP" Payload/
           zip -r Trix-External.ipa Payload
 
-      - name: Upload IPA Artifact
+      - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
           name: Trix-External-IPA
           path: Trix-External.ipa
-          if-no-files-found: error
