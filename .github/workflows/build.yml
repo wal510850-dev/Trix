@@ -1,0 +1,53 @@
+
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app
+
+      - name: Find Xcode project
+        run: |
+          find . -name "*.xcworkspace" -o -name "*.xcodeproj"
+
+      - name: Build app
+        run: |
+          PROJECT=$(find . -name "*.xcodeproj" | head -n 1)
+          if [ -z "$PROJECT" ]; then
+            echo "No Xcode project found"
+            exit 1
+          fi
+
+          SCHEME=$(xcodebuild -list -json -project "$PROJECT" | \
+            python3 -c 'import json,sys; print(json.load(sys.stdin)["project"]["schemes"][0])')
+
+          xcodebuild \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package IPA
+        run: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -r Trix-External.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Trix-External-IPA
+          path: Trix-External.ipa
